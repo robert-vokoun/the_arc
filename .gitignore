@@ -1,0 +1,22 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Trunk / WebAssembly build artifacts
+/dist/
+/.stage/
+
+# Vendor / BYOI icon packs & proprietary archives (NEVER commit)
+*.arcpak
+*Azure_Public_Service_Icons*.zip
+/packs/
+/addons/*.wasm
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
