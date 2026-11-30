@@ -240,6 +240,57 @@ pub fn route_all_connectors(page: &mut Page) {
     }
 }
 
+/// Incrementally re-route ONLY connectors impacted by `modified_nodes` during interactive drag
+/// or resize, avoiding unnecessary global A* passes on 60–144 Hz pointer-move frames.
+pub fn route_connectors_touching(page: &mut Page, modified_nodes: &[NodeId]) {
+    if modified_nodes.is_empty() || page.connectors.is_empty() {
+        return;
+    }
+    let modified_rects: Vec<Rect64> = modified_nodes
+        .iter()
+        .filter_map(|id| {
+            page.nodes
+                .get(id)
+                .filter(|n| !n.kind.is_boundary())
+                .map(|n| n.bounds.inflate(OBSTACLE_PAD + 4.0))
+        })
+        .collect();
+
+    let affected: Vec<Connector> = page
+        .connectors
+        .values()
+        .filter(|conn| {
+            modified_nodes.contains(&conn.source.node_id)
+                || modified_nodes.contains(&conn.target.node_id)
+                || (!modified_rects.is_empty()
+                    && connector_intersects_any(&conn.waypoints, &modified_rects))
+        })
+        .cloned()
+        .collect();
+
+    for conn in affected {
+        let waypoints = route_connector(page, &conn);
+        if let Some(entry) = page.connectors.get_mut(&conn.id) {
+            entry.waypoints = waypoints;
+        }
+    }
+}
+
+fn connector_intersects_any(waypoints: &[Point64], rects: &[Rect64]) -> bool {
+    for seg in waypoints.windows(2) {
+        let seg_box = Rect64::new(
+            seg[0].x.min(seg[1].x),
+            seg[0].y.min(seg[1].y),
+            (seg[0].x - seg[1].x).abs(),
+            (seg[0].y - seg[1].y).abs(),
+        );
+        if rects.iter().any(|r| r.intersects(seg_box)) {
+            return true;
+        }
+    }
+    false
+}
+
 fn resolve_anchor(
     node: &arc_core::Node,
     port_id: Option<&str>,

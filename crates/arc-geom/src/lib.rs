@@ -9,6 +9,8 @@ pub mod spatial;
 
 pub use camera::Camera;
 pub use freehand::{build_stroke_outline, filter_jitter, simplify_points};
-pub use resize::{ResizeHandle, apply_resize, hit_test_resize_handle};
+pub use resize::{
+    ResizeHandle, ResizeSnapOptions, apply_resize, apply_resize_smooth, hit_test_resize_handle,
+};
 pub use snap::{GuideLine, GuideOrientation, SnapResult, snap_bounds, snap_point_to_grid};
 pub use spatial::{HitTarget, SpatialIndex};
