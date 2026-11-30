@@ -9,11 +9,12 @@ use arc_core::{
     StrokeSample, Transaction, build_delete_nodes_tx,
 };
 use arc_geom::{
-    Camera, GuideLine, HitTarget, SpatialIndex, build_stroke_outline, filter_jitter, snap_bounds,
+    Camera, GuideLine, HitTarget, ResizeHandle, SpatialIndex, apply_resize, build_stroke_outline,
+    filter_jitter, hit_test_resize_handle, snap_bounds,
 };
 use arc_render::{IconTextureCache, RenderOverlay, RenderTarget, draw_page};
 use arc_routing::route_all_connectors;
-use egui::{Color32, Key, Modifiers, PointerButton, Sense, Vec2};
+use egui::{Color32, CursorIcon, Key, Modifiers, PointerButton, Sense, Vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTool {
@@ -29,6 +30,12 @@ struct DragState {
     anchor_node: NodeId,
     start_world: Point64,
     initial_bounds: Vec<(NodeId, Rect64)>,
+}
+
+struct ResizeState {
+    node_id: NodeId,
+    handle: ResizeHandle,
+    initial_bounds: Rect64,
 }
 
 pub struct ArcApp {
@@ -50,6 +57,8 @@ pub struct ArcApp {
     pub ink_color: ColorRgba,
     pub ink_width: f32,
     drag_state: Option<DragState>,
+    resize_state: Option<ResizeState>,
+    hovered_resize_handle: Option<ResizeHandle>,
     live_stroke_samples: Vec<StrokeSample>,
     live_stroke_outline: Vec<Point64>,
     texture_cache: IconTextureCache,
@@ -125,6 +134,8 @@ impl Default for ArcApp {
             ink_color: ColorRgba::new(239, 68, 68, 230),
             ink_width: 5.0,
             drag_state: None,
+            resize_state: None,
+            hovered_resize_handle: None,
             live_stroke_samples: Vec::new(),
             live_stroke_outline: Vec::new(),
             texture_cache: IconTextureCache::default(),
@@ -417,14 +428,36 @@ impl eframe::App for ArcApp {
             .show(ui, |ui| {
                 ui.heading("Inspector");
                 if let Some(&sel_id) = self.selected_nodes.iter().next() {
+                    let mut size_changed = false;
                     if let Some(node) = self.active_page_mut().nodes.get_mut(&sel_id) {
                         ui.label("Label:");
                         ui.text_edit_singleline(&mut node.label);
                         ui.checkbox(&mut node.position_locked, "Lock Position (IaC Diff)");
-                        ui.label(format!(
-                            "Pos: ({:.0}, {:.0})  Size: {:.0}×{:.0}",
-                            node.bounds.x, node.bounds.y, node.bounds.width, node.bounds.height
-                        ));
+                        ui.label(format!("Pos: ({:.0}, {:.0})", node.bounds.x, node.bounds.y));
+                        let (min_w, min_h) = min_node_size(node.kind.is_boundary());
+                        ui.horizontal(|ui| {
+                            ui.label("W:");
+                            let rw = ui.add(
+                                egui::DragValue::new(&mut node.bounds.width)
+                                    .speed(2.0)
+                                    .range(min_w..=10_000.0)
+                                    .max_decimals(0),
+                            );
+                            ui.label("H:");
+                            let rh = ui.add(
+                                egui::DragValue::new(&mut node.bounds.height)
+                                    .speed(2.0)
+                                    .range(min_h..=10_000.0)
+                                    .max_decimals(0),
+                            );
+                            if rw.changed() || rh.changed() {
+                                node.position_locked = true;
+                                size_changed = true;
+                            }
+                        });
+                    }
+                    if size_changed {
+                        route_all_connectors(self.active_page_mut());
                     }
                 } else {
                     ui.weak("Select a node or boundary to inspect properties.");
@@ -481,10 +514,35 @@ impl eframe::App for ArcApp {
 
                 let spatial = SpatialIndex::build(self.active_page());
                 let alt_bypass = ctx.input(|i| i.modifiers.contains(Modifiers::ALT));
+                let shift_held = ctx.input(|i| i.modifiers.contains(Modifiers::SHIFT));
                 let world_cursor = response.interact_pointer_pos().map(|p| {
                     self.camera
                         .screen_to_world(Point64::new(f64::from(p.x), f64::from(p.y)), origin)
                 });
+                let hover_world = ctx.input(|i| i.pointer.hover_pos()).map(|p| {
+                    self.camera
+                        .screen_to_world(Point64::new(f64::from(p.x), f64::from(p.y)), origin)
+                });
+                let handle_tolerance = 9.0 / self.camera.zoom;
+
+                // Update resize handle hover & OS cursor feedback in Select mode.
+                self.hovered_resize_handle = None;
+                if self.tool == ActiveTool::Select && !space_held {
+                    if let Some(rs) = &self.resize_state {
+                        self.hovered_resize_handle = Some(rs.handle);
+                        ctx.set_cursor_icon(resize_cursor_icon(rs.handle));
+                    } else if response.hovered()
+                        && let Some(hw) = hover_world
+                        && self.selected_nodes.len() == 1
+                        && let Some(&sel_id) = self.selected_nodes.iter().next()
+                        && let Some(node) = self.active_page().nodes.get(&sel_id)
+                        && let Some(handle) =
+                            hit_test_resize_handle(node.bounds, hw, handle_tolerance)
+                    {
+                        self.hovered_resize_handle = Some(handle);
+                        ctx.set_cursor_icon(resize_cursor_icon(handle));
+                    }
+                }
 
                 // Tool Interactions
                 if !space_held {
@@ -493,46 +551,86 @@ impl eframe::App for ArcApp {
                             if response.drag_started_by(PointerButton::Primary)
                                 && let Some(wpt) = world_cursor
                             {
-                                match spatial.hit_test(
-                                    self.active_page(),
-                                    wpt,
-                                    8.0 / self.camera.zoom,
-                                ) {
-                                    Some(HitTarget::Node(nid)) => {
-                                        if !self.selected_nodes.contains(&nid) {
-                                            self.selected_nodes.clear();
-                                            self.selected_nodes.insert(nid);
-                                        }
-                                        let mut moving: Vec<NodeId> =
-                                            self.selected_nodes.iter().copied().collect();
-                                        let mut extras = Vec::new();
-                                        for &id in &moving {
-                                            extras.extend(self.active_page().descendant_ids(id));
-                                        }
-                                        for e in extras {
-                                            if !moving.contains(&e) {
-                                                moving.push(e);
+                                // Priority 1: Resize handles on the currently selected node/boundary.
+                                let started_resize = if self.selected_nodes.len() == 1
+                                    && let Some(&sel_id) = self.selected_nodes.iter().next()
+                                    && let Some(node) = self.active_page().nodes.get(&sel_id)
+                                    && let Some(handle) =
+                                        hit_test_resize_handle(node.bounds, wpt, handle_tolerance)
+                                {
+                                    self.resize_state = Some(ResizeState {
+                                        node_id: sel_id,
+                                        handle,
+                                        initial_bounds: node.bounds,
+                                    });
+                                    true
+                                } else {
+                                    false
+                                };
+
+                                if !started_resize {
+                                    match spatial.hit_test(
+                                        self.active_page(),
+                                        wpt,
+                                        8.0 / self.camera.zoom,
+                                    ) {
+                                        Some(HitTarget::Node(nid)) => {
+                                            if !self.selected_nodes.contains(&nid) {
+                                                self.selected_nodes.clear();
+                                                self.selected_nodes.insert(nid);
                                             }
+                                            let mut moving: Vec<NodeId> =
+                                                self.selected_nodes.iter().copied().collect();
+                                            let mut extras = Vec::new();
+                                            for &id in &moving {
+                                                extras
+                                                    .extend(self.active_page().descendant_ids(id));
+                                            }
+                                            for e in extras {
+                                                if !moving.contains(&e) {
+                                                    moving.push(e);
+                                                }
+                                            }
+                                            let initial_bounds = moving
+                                                .into_iter()
+                                                .filter_map(|id| {
+                                                    self.active_page()
+                                                        .nodes
+                                                        .get(&id)
+                                                        .map(|n| (id, n.bounds))
+                                                })
+                                                .collect();
+                                            self.drag_state = Some(DragState {
+                                                anchor_node: nid,
+                                                start_world: wpt,
+                                                initial_bounds,
+                                            });
                                         }
-                                        let initial_bounds = moving
-                                            .into_iter()
-                                            .filter_map(|id| {
-                                                self.active_page()
-                                                    .nodes
-                                                    .get(&id)
-                                                    .map(|n| (id, n.bounds))
-                                            })
-                                            .collect();
-                                        self.drag_state = Some(DragState {
-                                            anchor_node: nid,
-                                            start_world: wpt,
-                                            initial_bounds,
-                                        });
-                                    }
-                                    _ => {
-                                        self.selected_nodes.clear();
+                                        _ => {
+                                            self.selected_nodes.clear();
+                                        }
                                     }
                                 }
+                            } else if response.dragged_by(PointerButton::Primary)
+                                && let (Some(wpt), Some(rs)) = (world_cursor, &self.resize_state)
+                            {
+                                let (node_id, handle, initial_bounds) =
+                                    (rs.node_id, rs.handle, rs.initial_bounds);
+                                let grid = self.active_page().grid;
+                                let page = self.active_page_mut();
+                                if let Some(node) = page.nodes.get_mut(&node_id) {
+                                    let min_size = min_node_size(node.kind.is_boundary());
+                                    node.bounds = apply_resize(
+                                        initial_bounds,
+                                        handle,
+                                        wpt,
+                                        min_size,
+                                        grid,
+                                        alt_bypass,
+                                        shift_held,
+                                    );
+                                }
+                                route_all_connectors(page);
                             } else if response.dragged_by(PointerButton::Primary)
                                 && let (Some(wpt), Some(drag)) = (world_cursor, &self.drag_state)
                             {
@@ -571,6 +669,25 @@ impl eframe::App for ArcApp {
                                     route_all_connectors(page);
                                 }
                             } else if response.drag_stopped() {
+                                if let Some(rs) = self.resize_state.take() {
+                                    let page_id = self.active_page().id;
+                                    if let Some(n) =
+                                        self.active_page_mut().nodes.get_mut(&rs.node_id)
+                                        && n.bounds != rs.initial_bounds
+                                    {
+                                        n.position_locked = true;
+                                        let new_bounds = n.bounds;
+                                        self.history.push_applied(Transaction::new(
+                                            "Resize node",
+                                            vec![PatchOp::SetNodeBounds {
+                                                page_id,
+                                                node_id: rs.node_id,
+                                                old_bounds: rs.initial_bounds,
+                                                new_bounds,
+                                            }],
+                                        ));
+                                    }
+                                }
                                 if let Some(drag) = self.drag_state.take() {
                                     let page_id = self.active_page().id;
                                     let mut ops = Vec::new();
@@ -610,13 +727,25 @@ impl eframe::App for ArcApp {
                             } else if response.clicked()
                                 && let Some(wpt) = world_cursor
                             {
-                                self.selected_nodes.clear();
-                                if let Some(HitTarget::Node(nid)) = spatial.hit_test(
-                                    self.active_page(),
-                                    wpt,
-                                    8.0 / self.camera.zoom,
-                                ) {
-                                    self.selected_nodes.insert(nid);
+                                let clicked_handle = self.selected_nodes.len() == 1
+                                    && self
+                                        .selected_nodes
+                                        .iter()
+                                        .next()
+                                        .and_then(|id| self.active_page().nodes.get(id))
+                                        .is_some_and(|n| {
+                                            hit_test_resize_handle(n.bounds, wpt, handle_tolerance)
+                                                .is_some()
+                                        });
+                                if !clicked_handle {
+                                    self.selected_nodes.clear();
+                                    if let Some(HitTarget::Node(nid)) = spatial.hit_test(
+                                        self.active_page(),
+                                        wpt,
+                                        8.0 / self.camera.zoom,
+                                    ) {
+                                        self.selected_nodes.insert(nid);
+                                    }
                                 }
                             }
                         }
@@ -746,6 +875,7 @@ impl eframe::App for ArcApp {
                     selected_strokes: &self.selected_strokes,
                     active_guides: &self.active_guides,
                     drop_target_boundary: self.drop_target_boundary,
+                    active_resize_handle: self.hovered_resize_handle,
                     live_stroke_outline: &self.live_stroke_outline,
                     live_stroke_color: live_color,
                     background: self.canvas_bg,
@@ -768,6 +898,23 @@ impl eframe::App for ArcApp {
                     &overlay,
                 );
 
+                // Live dimensions badge while resizing a box or node.
+                if let Some(rs) = &self.resize_state
+                    && let Some(node) = self.doc.pages[page_idx].nodes.get(&rs.node_id)
+                {
+                    let screen_br = self.camera.world_to_screen(
+                        Point64::new(node.bounds.max_x(), node.bounds.max_y()),
+                        origin,
+                    );
+                    painter.text(
+                        egui::Pos2::new(screen_br.x as f32 + 10.0, screen_br.y as f32 + 10.0),
+                        egui::Align2::LEFT_TOP,
+                        format!("{:.0} × {:.0}", node.bounds.width, node.bounds.height),
+                        egui::FontId::proportional(12.0),
+                        Color32::from_rgb(59, 130, 246),
+                    );
+                }
+
                 // Visual cue when Connect tool has selected a source node
                 if self.connect_source.is_some() {
                     painter.text(
@@ -779,5 +926,22 @@ impl eframe::App for ArcApp {
                     );
                 }
             });
+    }
+}
+
+const fn min_node_size(is_boundary: bool) -> (f64, f64) {
+    if is_boundary {
+        (120.0, 80.0)
+    } else {
+        (32.0, 32.0)
+    }
+}
+
+const fn resize_cursor_icon(handle: ResizeHandle) -> CursorIcon {
+    match handle {
+        ResizeHandle::NorthWest | ResizeHandle::SouthEast => CursorIcon::ResizeNwSe,
+        ResizeHandle::NorthEast | ResizeHandle::SouthWest => CursorIcon::ResizeNeSw,
+        ResizeHandle::North | ResizeHandle::South => CursorIcon::ResizeVertical,
+        ResizeHandle::East | ResizeHandle::West => CursorIcon::ResizeHorizontal,
     }
 }

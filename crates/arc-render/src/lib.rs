@@ -8,7 +8,7 @@ use arc_assets::IconCatalog;
 use arc_core::{
     CanvasBackground, ColorRgba, IconRef, LayerId, NodeId, Page, Point64, Rect64, StrokeId,
 };
-use arc_geom::{Camera, GuideLine, GuideOrientation, SpatialIndex};
+use arc_geom::{Camera, GuideLine, GuideOrientation, ResizeHandle, SpatialIndex};
 use egui::{
     Align2, Color32, ColorImage, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind,
     TextureHandle, TextureOptions, Vec2,
@@ -110,6 +110,7 @@ pub struct RenderOverlay<'a> {
     pub selected_strokes: &'a HashSet<StrokeId>,
     pub active_guides: &'a [GuideLine],
     pub drop_target_boundary: Option<NodeId>,
+    pub active_resize_handle: Option<ResizeHandle>,
     pub live_stroke_outline: &'a [Point64],
     pub live_stroke_color: ColorRgba,
     pub background: CanvasBackground,
@@ -302,18 +303,13 @@ pub fn draw_page(
             );
         }
 
-        if is_selected {
+        if is_selected && overlay.selected_nodes.len() > 1 {
             painter.rect_stroke(
-                rect.expand(3.0),
+                rect.expand(2.0),
                 4.0,
                 Stroke::new(2.0, Color32::from_rgb(59, 130, 246)),
                 StrokeKind::Outside,
             );
-            // Draw magnetic port handles when selected.
-            for port in &node.ports {
-                let p = to_pos2(camera.world_to_screen(port.world_position(node.bounds), origin));
-                painter.circle_filled(p, 4.0, Color32::from_rgb(59, 130, 246));
-            }
         }
 
         painter.text(
@@ -374,6 +370,41 @@ pub fn draw_page(
             ),
         };
         painter.line_segment([to_pos2(a), to_pos2(b)], guide_stroke);
+    }
+
+    // 10. Top-Most 8-Handle Resize Overlay (Corners + Horizontal/Vertical Edge Midpoints)
+    if overlay.selected_nodes.len() == 1
+        && let Some(&sel_id) = overlay.selected_nodes.iter().next()
+        && let Some(node) = page.nodes.get(&sel_id)
+    {
+        let sel_rect = to_egui_rect(camera.world_rect_to_screen(node.bounds, origin));
+        painter.rect_stroke(
+            sel_rect,
+            0.0,
+            Stroke::new(1.5, Color32::from_rgb(59, 130, 246)),
+            StrokeKind::Outside,
+        );
+
+        let handle_half = 4.5_f32;
+        for handle in ResizeHandle::ALL {
+            let center =
+                to_pos2(camera.world_to_screen(handle.world_position(node.bounds), origin));
+            let hrect = Rect::from_center_size(center, Vec2::splat(handle_half * 2.0));
+            let highlighted = overlay.active_resize_handle == Some(handle);
+            let (fill, stroke) = if highlighted {
+                (
+                    Color32::from_rgb(59, 130, 246),
+                    Stroke::new(1.5, Color32::WHITE),
+                )
+            } else {
+                (
+                    Color32::WHITE,
+                    Stroke::new(1.5, Color32::from_rgb(59, 130, 246)),
+                )
+            };
+            painter.rect_filled(hrect, 1.5, fill);
+            painter.rect_stroke(hrect, 1.5, stroke, StrokeKind::Inside);
+        }
     }
 }
 
