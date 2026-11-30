@@ -1,0 +1,92 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/arc-core",
+    "crates/arc-geom",
+    "crates/arc-routing",
+    "crates/arc-layout",
+    "crates/arc-assets",
+    "crates/arc-export",
+    "crates/arc-plugin-abi",
+    "crates/arc-plugin-host",
+    "crates/arc-render",
+    "crates/arc-ui",
+    "crates/arc-app-desktop",
+    "crates/arc-app-web",
+    "crates/arc-cli",
+    "addons/addon-iac-arm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+# Workspace crates
+arc-core = { path = "crates/arc-core" }
+arc-geom = { path = "crates/arc-geom" }
+arc-routing = { path = "crates/arc-routing" }
+arc-assets = { path = "crates/arc-assets" }
+arc-export = { path = "crates/arc-export" }
+arc-plugin-abi = { path = "crates/arc-plugin-abi" }
+arc-plugin-host = { path = "crates/arc-plugin-host" }
+arc-render = { path = "crates/arc-render" }
+arc-ui = { path = "crates/arc-ui" }
+
+# Serialization & Error Handling
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+thiserror = "2.0"
+uuid = { version = "1.16", features = ["serde"] }
+
+# Core Math, Geometry, Routing & Search (Headless, wasm32-clean)
+rstar = "0.12.0"
+kurbo = "0.13.1"
+pathfinding = "4.16.0"
+perfect_freehand = "0.1.1"
+nucleo-matcher = "0.3.1"
+
+# SVG, Atlas, Archives & Exports (Headless, wasm32-clean)
+# Aligned with krilla-svg 0.8.1 (resvg ^0.47) to avoid duplicate WASM crates
+resvg = { version = "0.47", default-features = false }
+png = "0.18.1"
+xmlwriter = "0.1.0"
+krilla = "0.8.2"
+krilla-svg = "0.8.1"
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+
+# UI & Cross-Platform Shell (Linux + WASM)
+egui = "0.37.0"
+eframe = "0.37.0"
+
+# Platform-specific
+wasmtime = "51.0.0"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "console"] }
+
+# CLI & Testing
+clap = { version = "4.5", features = ["derive"] }
+proptest = "1.6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.release-wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

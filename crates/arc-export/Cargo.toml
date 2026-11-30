@@ -1,0 +1,19 @@
+[package]
+name = "arc-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+arc-assets.workspace = true
+arc-core.workspace = true
+krilla.workspace = true
+krilla-svg.workspace = true
+png.workspace = true
+resvg.workspace = true
+thiserror.workspace = true
+xmlwriter.workspace = true

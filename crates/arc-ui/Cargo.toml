@@ -1,0 +1,18 @@
+[package]
+name = "arc-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+arc-assets.workspace = true
+arc-core.workspace = true
+arc-geom.workspace = true
+arc-render.workspace = true
+arc-routing.workspace = true
+eframe.workspace = true
+egui.workspace = true

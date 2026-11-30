@@ -1,0 +1,204 @@
+# Official Microsoft Azure Architecture Icons Taxonomy & Search Aliases
+# NOTE: Zero proprietary Microsoft SVGs are stored in this repository.
+# Users import their own licensed Azure_Public_Service_Icons*.zip via drag-and-drop or `arc-cli import-pack`.
+
+schema_version = 1
+pack_id = "azure-public"
+display_name = "Microsoft Azure Architecture Icons"
+official_download_url = "https://learn.microsoft.com/en-us/azure/architecture/icons/"
+
+[[services]]
+slug = "virtual-machine"
+display_name = "Virtual Machine"
+category = "Compute"
+resource_type = "Microsoft.Compute/virtualMachines"
+filename_contains = "Virtual-Machine"
+aliases = ["vm", "compute", "iaas", "linux vm", "windows vm"]
+
+[[services]]
+slug = "kubernetes-services"
+display_name = "Azure Kubernetes Service (AKS)"
+category = "Containers"
+resource_type = "Microsoft.ContainerService/managedClusters"
+filename_contains = "Kubernetes-Services"
+aliases = ["aks", "k8s", "kubernetes", "cluster", "containers"]
+
+[[services]]
+slug = "app-services"
+display_name = "App Service"
+category = "Web"
+resource_type = "Microsoft.Web/sites"
+filename_contains = "App-Services"
+aliases = ["webapp", "web app", "paas", "api app"]
+
+[[services]]
+slug = "function-apps"
+display_name = "Function Apps"
+category = "Compute"
+resource_type = "Microsoft.Web/sites/functions"
+filename_contains = "Function-Apps"
+aliases = ["functions", "serverless", "faas"]
+
+[[services]]
+slug = "virtual-networks"
+display_name = "Virtual Network"
+category = "Networking"
+resource_type = "Microsoft.Network/virtualNetworks"
+filename_contains = "Virtual-Networks"
+aliases = ["vnet", "network", "cidr", "hub", "spoke"]
+boundary_kind = "VirtualNetwork"
+
+[[services]]
+slug = "subnet"
+display_name = "Subnet"
+category = "Networking"
+resource_type = "Microsoft.Network/virtualNetworks/subnets"
+filename_contains = "Subnet"
+aliases = ["subnet", "snet", "cidr"]
+boundary_kind = "Subnet"
+
+[[services]]
+slug = "application-gateways"
+display_name = "Application Gateway"
+category = "Networking"
+resource_type = "Microsoft.Network/applicationGateways"
+filename_contains = "Application-Gateways"
+aliases = ["agw", "appgw", "waf", "l7", "load balancer"]
+
+[[services]]
+slug = "azure-firewall"
+display_name = "Azure Firewall"
+category = "Networking"
+resource_type = "Microsoft.Network/azureFirewalls"
+filename_contains = "Firewalls"
+aliases = ["azfw", "firewall", "nva", "security"]
+
+[[services]]
+slug = "load-balancers"
+display_name = "Load Balancer"
+category = "Networking"
+resource_type = "Microsoft.Network/loadBalancers"
+filename_contains = "Load-Balancers"
+aliases = ["alb", "ilb", "slb", "l4", "lb"]
+
+[[services]]
+slug = "front-door"
+display_name = "Azure Front Door"
+category = "Networking"
+resource_type = "Microsoft.Cdn/profiles"
+filename_contains = "Front-Door"
+aliases = ["afd", "cdn", "global waf", "edge"]
+
+[[services]]
+slug = "private-endpoint"
+display_name = "Private Endpoint"
+category = "Networking"
+resource_type = "Microsoft.Network/privateEndpoints"
+filename_contains = "Private-Link"
+aliases = ["pe", "private link", "privatelink"]
+
+[[services]]
+slug = "vpn-gateway"
+display_name = "Virtual Network Gateway"
+category = "Networking"
+resource_type = "Microsoft.Network/virtualNetworkGateways"
+filename_contains = "Virtual-Network-Gateways"
+aliases = ["vpngw", "vpn", "expressroute", "er", "hybrid"]
+
+[[services]]
+slug = "nsg"
+display_name = "Network Security Group"
+category = "Networking"
+resource_type = "Microsoft.Network/networkSecurityGroups"
+filename_contains = "Network-Security-Groups"
+aliases = ["nsg", "acl", "rules", "firewall"]
+
+[[services]]
+slug = "storage-accounts"
+display_name = "Storage Account"
+category = "Storage"
+resource_type = "Microsoft.Storage/storageAccounts"
+filename_contains = "Storage-Accounts"
+aliases = ["blob", "adls", "files", "storage", "sa"]
+
+[[services]]
+slug = "sql-database"
+display_name = "Azure SQL Database"
+category = "Databases"
+resource_type = "Microsoft.Sql/servers/databases"
+filename_contains = "SQL-Database"
+aliases = ["sql", "mssql", "rdbms", "database", "db"]
+
+[[services]]
+slug = "cosmos-db"
+display_name = "Azure Cosmos DB"
+category = "Databases"
+resource_type = "Microsoft.DocumentDB/databaseAccounts"
+filename_contains = "Azure-Cosmos-DB"
+aliases = ["cosmos", "nosql", "documentdb", "mongo"]
+
+[[services]]
+slug = "redis-cache"
+display_name = "Azure Managed Redis / Cache"
+category = "Databases"
+resource_type = "Microsoft.Cache/redis"
+filename_contains = "Cache-Redis"
+aliases = ["redis", "cache", "in-memory"]
+
+[[services]]
+slug = "key-vault"
+display_name = "Key Vault"
+category = "Security"
+resource_type = "Microsoft.KeyVault/vaults"
+filename_contains = "Key-Vaults"
+aliases = ["kv", "secrets", "certs", "kms", "hsm"]
+
+[[services]]
+slug = "api-management"
+display_name = "API Management"
+category = "Integration"
+resource_type = "Microsoft.ApiManagement/service"
+filename_contains = "API-Management-Services"
+aliases = ["apim", "api gateway", "gateway"]
+
+[[services]]
+slug = "service-bus"
+display_name = "Azure Service Bus"
+category = "Integration"
+resource_type = "Microsoft.ServiceBus/namespaces"
+filename_contains = "Service-Bus"
+aliases = ["asb", "queue", "topic", "messaging"]
+
+[[services]]
+slug = "entra-id"
+display_name = "Microsoft Entra ID"
+category = "Identity"
+resource_type = "Microsoft.AAD/domainServices"
+filename_contains = "Entra-ID"
+aliases = ["aad", "azure ad", "identity", "sso", "oidc"]
+
+[[services]]
+slug = "monitor"
+display_name = "Azure Monitor"
+category = "Monitor"
+resource_type = "Microsoft.OperationalInsights/workspaces"
+filename_contains = "Monitor"
+aliases = ["log analytics", "law", "app insights", "observability"]
+
+[[services]]
+slug = "resource-group"
+display_name = "Resource Group"
+category = "General"
+resource_type = "Microsoft.Resources/resourceGroups"
+filename_contains = "Resource-Groups"
+aliases = ["rg", "group"]
+boundary_kind = "ResourceGroup"
+
+[[services]]
+slug = "subscription"
+display_name = "Subscription"
+category = "General"
+resource_type = "Microsoft.Resources/subscriptions"
+filename_contains = "Subscriptions"
+aliases = ["sub", "billing", "landing zone"]
+boundary_kind = "Subscription"

@@ -1,0 +1,18 @@
+[package]
+name = "arc-app-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "the-arc"
+path = "src/main.rs"
+
+[dependencies]
+arc-ui.workspace = true
+eframe.workspace = true
+egui.workspace = true
