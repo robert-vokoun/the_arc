@@ -328,4 +328,26 @@ mod tests {
         let pdf = export_document_pdf(&doc, &catalog).expect("pdf export");
         assert!(pdf.starts_with(b"%PDF-"));
     }
+
+    #[test]
+    fn all_builtin_library_svgs_parse_and_render_cleanly() {
+        let catalog = IconCatalog::with_starter_pack();
+        let opts = resvg::usvg::Options::default();
+        let mut count = 0usize;
+        for pack in catalog.packs.values() {
+            for entry in pack.icons.values() {
+                let tree = resvg::usvg::Tree::from_str(&entry.svg, &opts).unwrap_or_else(|e| {
+                    panic!("broken SVG in {}/{}: {e}", pack.pack_id, entry.slug)
+                });
+                let mut pixmap = resvg::tiny_skia::Pixmap::new(64, 64).unwrap();
+                resvg::render(
+                    &tree,
+                    resvg::tiny_skia::Transform::identity(),
+                    &mut pixmap.as_mut(),
+                );
+                count += 1;
+            }
+        }
+        assert!(count >= 50);
+    }
 }

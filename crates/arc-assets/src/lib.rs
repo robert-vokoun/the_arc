@@ -1,7 +1,9 @@
 //! `arc-assets` — Headless, `wasm32`-clean BYOI icon pack engine, deterministic `<defs>` SVG ID
 //! namespacer, Azure taxonomy resolver, and `nucleo-matcher` fuzzy catalog search.
 
-use std::collections::BTreeMap;
+mod builtin_packs;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
 
 use arc_core::{BoundaryKind, IconRef};
@@ -114,6 +116,7 @@ pub struct RemotePackEntry {
 #[derive(Debug, Clone)]
 pub struct IconCatalog {
     pub packs: BTreeMap<String, IconPack>,
+    pub enabled_packs: BTreeSet<String>,
     pub azure_taxonomy: AzureTaxonomyManifest,
 }
 
@@ -136,16 +139,49 @@ impl IconCatalog {
                 services: Vec::new(),
             });
         let mut packs = BTreeMap::new();
-        let starter = build_open_starter_pack();
-        packs.insert(starter.pack_id.clone(), starter);
+        let mut enabled_packs = BTreeSet::new();
+        for pack in builtin_packs::build_all_builtin_packs() {
+            enabled_packs.insert(pack.pack_id.clone());
+            packs.insert(pack.pack_id.clone(), pack);
+        }
         Self {
             packs,
+            enabled_packs,
             azure_taxonomy,
         }
     }
 
     pub fn register_pack(&mut self, pack: IconPack) {
+        self.enabled_packs.insert(pack.pack_id.clone());
         self.packs.insert(pack.pack_id.clone(), pack);
+    }
+
+    #[must_use]
+    pub fn total_enabled_icons(&self) -> usize {
+        self.packs
+            .iter()
+            .filter(|(id, _)| self.enabled_packs.contains(*id))
+            .map(|(_, p)| p.icons.len())
+            .sum()
+    }
+
+    /// Group all enabled icons cleanly by category name (sorted alphabetically) for collapsible
+    /// category drawers/dropdowns in the UI.
+    #[must_use]
+    pub fn by_category(&self) -> BTreeMap<String, Vec<&IconEntry>> {
+        let mut map: BTreeMap<String, Vec<&IconEntry>> = BTreeMap::new();
+        for (id, pack) in &self.packs {
+            if !self.enabled_packs.contains(id) {
+                continue;
+            }
+            for entry in pack.icons.values() {
+                map.entry(entry.category.clone()).or_default().push(entry);
+            }
+        }
+        for list in map.values_mut() {
+            list.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+        }
+        map
     }
 
     #[must_use]
@@ -156,7 +192,7 @@ impl IconCatalog {
     }
 
     /// Resolve a cloud `resource_type` (e.g. `Microsoft.Compute/virtualMachines`) to an installed
-    /// Azure icon or gracefully fall back to the open starter pack.
+    /// Azure icon, matching `cloud-arch` / `networking` icon, or open starter fallback.
     #[must_use]
     pub fn resolve_icon_for_resource_type(&self, resource_type: &str) -> IconRef {
         if let Some(svc) = self.azure_taxonomy.find_by_resource_type(resource_type) {
@@ -164,25 +200,31 @@ impl IconCatalog {
             if self.get(&preferred).is_some() {
                 return preferred;
             }
-            // Fall back to starter category icon if user hasn't imported Azure .zip yet.
-            let starter_slug = match svc.category.as_str() {
-                "Networking" => "router",
-                "Databases" => "database",
-                "Storage" => "storage",
-                "Security" | "Identity" => "shield",
-                "Containers" => "container",
-                _ => "server",
-            };
-            return IconRef::new("starter", starter_slug);
+        }
+        for pack in self.packs.values() {
+            for entry in pack.icons.values() {
+                if entry
+                    .resource_type
+                    .as_deref()
+                    .is_some_and(|rt| rt.eq_ignore_ascii_case(resource_type))
+                {
+                    return entry.icon_ref();
+                }
+            }
         }
         IconRef::new("starter", "cloud")
     }
 
-    /// Sub-millisecond fuzzy search across all installed packs, names, categories, and aliases.
+    /// Sub-millisecond fuzzy search across all enabled packs, names, categories, and aliases.
     #[must_use]
     pub fn search(&self, query: &str, limit: usize) -> Vec<&IconEntry> {
         let trimmed = query.trim();
-        let all: Vec<&IconEntry> = self.packs.values().flat_map(|p| p.icons.values()).collect();
+        let all: Vec<&IconEntry> = self
+            .packs
+            .iter()
+            .filter(|(id, _)| self.enabled_packs.contains(*id))
+            .flat_map(|(_, p)| p.icons.values())
+            .collect();
         if trimmed.is_empty() {
             return all.into_iter().take(limit).collect();
         }
@@ -360,86 +402,6 @@ fn sanitize_ident(s: &str) -> String {
         .collect()
 }
 
-/// Clean MIT/ISC-compatible open starter stencils bundled directly into The Arc so first launch
-/// works offline with zero external downloads.
-fn build_open_starter_pack() -> IconPack {
-    let items: &[(&str, &str, &str, &[&str], &str)] = &[
-        (
-            "cloud",
-            "Cloud Service",
-            "Cloud",
-            &["cloud", "saas", "paas"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M18 48h28a11 11 0 0 0 2-21.8A16 16 0 0 0 17.5 23 12 12 0 0 0 18 48z" fill="#e0f2fe" stroke="#0284c7" stroke-width="3" stroke-linejoin="round"/></svg>"##,
-        ),
-        (
-            "server",
-            "Compute / Server",
-            "Compute",
-            &["vm", "server", "host", "node"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="18" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="3"/><rect x="10" y="36" width="44" height="18" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="3"/><circle cx="20" cy="19" r="3" fill="#1d4ed8"/><circle cx="20" cy="45" r="3" fill="#1d4ed8"/></svg>"##,
-        ),
-        (
-            "container",
-            "Container / Cluster",
-            "Containers",
-            &["aks", "k8s", "docker", "pod", "cluster"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,8 54,20 54,44 32,56 10,44 10,20" fill="#e0e7ff" stroke="#4338ca" stroke-width="3" stroke-linejoin="round"/><line x1="32" y1="32" x2="32" y2="56" stroke="#4338ca" stroke-width="3"/><line x1="32" y1="32" x2="54" y2="20" stroke="#4338ca" stroke-width="3"/><line x1="32" y1="32" x2="10" y2="20" stroke="#4338ca" stroke-width="3"/></svg>"##,
-        ),
-        (
-            "database",
-            "Database",
-            "Databases",
-            &["sql", "db", "cosmos", "postgres", "redis"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><ellipse cx="32" cy="16" rx="20" ry="8" fill="#dcfce7" stroke="#15803d" stroke-width="3"/><path d="M12 16v32c0 4.4 9 8 20 8s20-3.6 20-8V16" fill="#dcfce7" stroke="#15803d" stroke-width="3"/><path d="M12 32c0 4.4 9 8 20 8s20-3.6 20-8" fill="none" stroke="#15803d" stroke-width="3"/></svg>"##,
-        ),
-        (
-            "storage",
-            "Storage / Blob",
-            "Storage",
-            &["blob", "bucket", "disk", "files", "sa"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="36" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="3"/><line x1="10" y1="26" x2="54" y2="26" stroke="#b45309" stroke-width="3"/><line x1="10" y1="38" x2="54" y2="38" stroke="#b45309" stroke-width="3"/></svg>"##,
-        ),
-        (
-            "router",
-            "Network / Gateway",
-            "Networking",
-            &["vnet", "gateway", "agw", "lb", "router", "switch"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="#cffafe" stroke="#0e7490" stroke-width="3"/><line x1="16" y1="32" x2="48" y2="32" stroke="#0e7490" stroke-width="3"/><line x1="32" y1="16" x2="32" y2="48" stroke="#0e7490" stroke-width="3"/></svg>"##,
-        ),
-        (
-            "shield",
-            "Security / Firewall",
-            "Security",
-            &["firewall", "waf", "nsg", "keyvault", "entra"],
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 8l20 8v14c0 13-8.5 22-20 26C20.5 52 12 43 12 30V16l20-8z" fill="#fee2e2" stroke="#b91c1c" stroke-width="3" stroke-linejoin="round"/></svg>"##,
-        ),
-    ];
-
-    let mut icons = BTreeMap::new();
-    for &(slug, display_name, category, aliases, svg) in items {
-        icons.insert(
-            slug.to_string(),
-            IconEntry {
-                pack_id: "starter".to_string(),
-                slug: slug.to_string(),
-                display_name: display_name.to_string(),
-                category: category.to_string(),
-                aliases: aliases.iter().map(|s| (*s).to_string()).collect(),
-                resource_type: None,
-                svg: namespace_svg_ids(svg, &format!("arc_starter_{slug}")),
-            },
-        );
-    }
-
-    IconPack {
-        pack_id: "starter".to_string(),
-        display_name: "The Arc Open Starter Pack".to_string(),
-        version: "0.1.0".to_string(),
-        license_note: "MIT OR Apache-2.0".to_string(),
-        icons,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -447,6 +409,21 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
+
+    #[test]
+    fn builtin_open_libraries_provide_comprehensive_catalog() {
+        let catalog = IconCatalog::with_starter_pack();
+        assert!(
+            catalog.total_enabled_icons() >= 50,
+            "expected >= 50 built-in open icons, got {}",
+            catalog.total_enabled_icons()
+        );
+        let cats = catalog.by_category();
+        assert!(cats.contains_key("Compute"));
+        assert!(cats.contains_key("Networking"));
+        assert!(cats.contains_key("Databases & Analytics"));
+        assert!(cats.contains_key("Flowchart & Shapes"));
+    }
 
     #[test]
     fn namespaces_azure_gradient_defs_without_collisions() {
